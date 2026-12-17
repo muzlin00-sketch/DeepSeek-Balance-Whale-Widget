@@ -52,7 +52,7 @@ dsh-whale-widget/
 │   └── minecraft-exp-orb.wav / task-end-a.wav
 │
 ├── tests/voice-pack/
-│   ├── runtime-variants.test.mjs   183 行   运行时多变体/单版本/未匹配/SHA-256 边界自测（合成输入，无外部依赖）
+│   ├── runtime-variants.test.mjs   234 行   运行时多变体/单版本/未匹配/SHA-256 边界自测（固定种子 PRNG、内存合成输入，含同种子重放确定性断言，无外部依赖）
 │   └── sync-integration.test.mjs   759 行   mock 宿主 + VM 真跑：路由、注入顺序、缓存头、异步打断、symlink、任务音
 │
 ├── tools/
