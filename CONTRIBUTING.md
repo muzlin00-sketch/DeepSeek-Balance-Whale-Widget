@@ -32,29 +32,39 @@
 
 ```
 dsh-whale-widget/
-├── package.json                     35 行   DSH bundle 插件元数据（dsh.bundle.patch → cordis.patch.yml）
+├── package.json                     37 行   DSH bundle 插件元数据（dsh.bundle.patch → cordis.patch.yml）
 ├── cordis.patch.yml                 15 行   插件挂载声明
-├── README.md                       471 行   安装 / 使用 / 定价 / 完整目录结构（动代码前先读它）
-├── PROVENANCE.md                    35 行   素材来源与许可范围（动 assets/ 前必读）
+├── README.md                       539 行   安装 / 使用 / 定价 / 语音包机制 / 完整目录结构（动代码前先读它）
+├── PROVENANCE.md                    37 行   素材来源与许可范围（动 assets/ 前必读）
 ├── whale-widget-prompt.md          202 行   完整规格、视觉参数、路由清单、维护提示词（二次开发入口）
 │
 ├── lib/
-│   ├── index.js                  3,953 行   宿主侧本体：23 条路由 + 记账接线 + 音效/图片/角色服务
-│   └── accounting.mjs              252 行   记账内核：定点金额运算 + 余额观测/校正账本
+│   ├── index.js                  5,101 行   宿主侧本体：31 条路由 + 记账接线 + 音效/图片/角色/语音包服务
+│   ├── accounting.mjs              334 行   记账内核：定点金额运算 + 余额观测/校正账本
+│   └── voice-registry.mjs          315 行   语音包注册表：发现/清单校验/路径越界防护/文本指纹解析
 │
 ├── assets/
-│   ├── whale-widget.js          16,853 行   前端挂件本体（**宿主按 mtime 热读这个单文件**）
+│   ├── whale-widget.js          22,361 行   前端挂件本体（**宿主按 mtime 热读这个单文件**）
+│   ├── whale-voice-runtime.js      278 行   语录配音前端运行时（按文本指纹匹配、变体随机播放；随宿主路由下发）
 │   ├── DSH2.png / DSniang1.png / DSniang02.png   角色图与 README 展示图
 │   ├── rua.gif / bubble-petpet.gif / bubble-money1.gif
 │   ├── Ya1.mp3 / Ya2.mp3 / D1.mp3 / D2.mp3  预置音效
 │   └── minecraft-exp-orb.wav / task-end-a.wav
 │
+├── tests/voice-pack/
+│   ├── runtime-variants.test.mjs   183 行   运行时多变体/单版本/未匹配/SHA-256 边界自测（合成输入，无外部依赖）
+│   └── sync-integration.test.mjs   759 行   mock 宿主 + VM 真跑：路由、注入顺序、缓存头、异步打断、symlink、任务音
+│
 ├── tools/
-│   └── z-layer-audit.mjs            59 行   浮层 z 层级自检（CI 与发布流程都会跑）
+│   ├── z-layer-audit.mjs            59 行   浮层 z 层级自检（CI 与发布流程都会跑）
+│   ├── check-dead-settings.mjs     204 行   设置键「有控件、无消费方」审查
+│   ├── ci-audit.mjs                526 行   核心不变量 / 发布产物审计（CI 与发布流程都会跑）
+│   ├── ci-audit-selftest.mjs      223 行   审计脚本自检（证明门禁仍能拦住坏样本）
+│   └── ci-audit.allowlist.json      58 行   页面动态内容（innerHTML）数据来源登记
 │
 └── .github/workflows/
-    ├── ci.yml                       68 行   push / PR 到 main：图层审计 + 语法 + 开发机路径扫描
-    └── publish.yml                 186 行   **手动触发**：发布 npm + 建 GitHub Release
+    ├── ci.yml                      114 行   push / PR 到 main：图层/语法/不变量/自检/语音回归/开发机路径/死设置
+    └── publish.yml                 207 行   **手动触发**：复跑门禁与语音回归 + npm 发布 + GitHub Release
 ```
 
 > 上面的行数会随代码变化，不是硬约束。想核对或更新，用 `git ls-tree -r --long main` 看文件清单，用 `git show main:<路径>` 自行统计行数即可；改完请顺手更新本节和 README 里对应的数字。
@@ -63,11 +73,11 @@ dsh-whale-widget/
 
 **发布是手动触发的，push 不会发版。**
 
-- **日常检查**：`.github/workflows/ci.yml` 在 push 到 `main` 和 PR 到 `main` 时自动跑，只做检查、权限 `contents: read`、**永不发布**。它跑三件事：图层自检、两个前端/宿主文件的语法检查、以及"发布副本不得含开发机绝对路径"的扫描。
+- **日常检查**：`.github/workflows/ci.yml` 在 push 到 `main` 和 PR 到 `main` 时自动跑，只做检查、权限 `contents: read`、**永不发布**。它跑：图层自检、宿主/前端/语音模块的语法检查、核心不变量审计（`--no-pack`）及其自检、语音接入回归（运行时多变体测试用内存合成输入；接线回归在临时 `DSH_HOME` 程序化合成 WAV/清单，均无外部依赖）、"发布副本不得含开发机绝对路径"的扫描、设置消费方审计与 `package.json` 校验。
 - **真正发版**：`.github/workflows/publish.yml` **只有手动触发**（GitHub Actions 页面的 Run workflow，或 `gh workflow run publish.yml`）。它可以填一个"发版原因"（会写在 Release 说明最前面），也支持 `dry_run` 演练 —— 跑完全部门禁并生成 Release 说明，但**不发布、不建 Release**。
 - **版本号不自动递增**：发出去的版本号就是 `package.json` 里的 `version` 字段。改版本号 → push → 手动触发，才会发布 npm 并创建 `v<version>` tag 与 GitHub Release。
 - **为什么必须手动**：npm 同名版本一旦发布就**不能覆盖**，只能 deprecate。所以"某次 push 恰好带了 version 变更就自动发布"是不安全的，这一步必须有人把关。
-- **发布前的门禁**：`publish.yml` 会在发布前把与 `ci.yml` 相同的检查再跑一遍（图层审计 + 语法 + 开发机路径），**审计不过就不允许发布**；另外如果 `package.json` 的版本号在 npm 上已经存在，会直接跳过发布，避免重复触发把 workflow 炸掉。
+- **发布前的门禁**：`publish.yml` 会在发布前复跑图层审计、语法、开发机路径扫描与语音接入回归，并跑含打包产物的完整 `ci-audit`，**审计不过就不允许发布**；另外如果 `package.json` 的版本号在 npm 上已经存在，会直接跳过发布，避免重复触发把 workflow 炸掉。
 - **发布副本必须先 strip**：宿主发布前必须跑一次 `_strip-dev-paths.mjs --apply`（它会删掉 `RUA_GIF_CANDIDATES` / `IMAGE_CANDIDATES` 这类开发机候选路径）。忘了跑的后果是老用户拿到的包会去读不存在的本机路径 —— 这正是 CI 里那个 `TestBox` 扫描要拦的东西。
 - 发布只允许在 `main` 上触发：手动触发时如果 `Use workflow from` 选成了别的分支，workflow 会硬失败并提示。
 

@@ -1927,7 +1927,9 @@ function playTaskEndSound(opts) {
     var sel = o.sel || usageSet.taskEnd.sel || taskEndSel.value || ''
     var url = ''
     var altUrl = ''
-    if (sel.indexOf('grp:') === 0) { playTaskEndGroupClick(sel.slice(4), o.vol); return }
+    // 语录配音让位只发生在“确认任务结束音真的要播”之后（放在空选择/空槽/去重拒绝之后），
+    // 否则会出现“语音被静音了、任务音却没响”。第三参数 = 是否属于每轮任务结束音。
+    if (sel.indexOf('grp:') === 0) { playTaskEndGroupClick(sel.slice(4), o.vol, !o.sel); return }
     if (sel.indexOf('frag:') === 0) url = '/dsh-whale/audio-fragment?id=' + encodeURIComponent(sel.slice(5))
     else if (sel.indexOf('preset:') === 0) {
       // v752：预设片段也改走片段路由（与本体按压同一套选择逻辑 + 备用路由）
@@ -1939,6 +1941,9 @@ function playTaskEndSound(opts) {
     if (!url) return
     // v861：跨实例去重（见 soundClaimOnce）；试听（opts.preview）不节流
     if (!(o && o.preview) && !soundClaimOnce('frag:' + String(o.sel || ''))) return
+    if (!o.sel) {
+      try { if (window.__dshWhaleVoice) window.__dshWhaleVoice.interrupt(TASK_END_VOICE_HOLD_MS) } catch (err) {}
+    }
     var a = dshwvSound(url)
     if (altUrl) a._alt = altUrl
     // v778：音量统一走解析器（②区「提示音量」显式设置过就用它，否则跟随①区「按压音量」）
@@ -1948,9 +1953,13 @@ function playTaskEndSound(opts) {
 }
 // 任务结束音=音效组时:模拟点按一次该组——音1完整播放结束后立即接音2,
 // 即“按下到音1结束才松开”的无缝连续点按听感；槽位留空(该事件静音)时跳过对应音频
-function playTaskEndGroupClick(groupId, volOverride) {
+function playTaskEndGroupClick(groupId, volOverride, yieldVoice) {
   try {
     if (!groupId) return
+    function yieldForTaskEnd() {
+      if (!yieldVoice) return
+      try { if (window.__dshWhaleVoice) window.__dshWhaleVoice.interrupt(TASK_END_VOICE_HOLD_MS) } catch (err) {}
+    }
     var g = null
     for (var gi = 0; gi < audioGroups.length; gi++) if (audioGroups[gi] && audioGroups[gi].id === groupId) { g = audioGroups[gi]; break }
     var pressEmpty = !!(g && g.press === '') // 仅显式留空算静音;缺失字段(null)按旧数据回落预设
@@ -1966,6 +1975,7 @@ function playTaskEndGroupClick(groupId, volOverride) {
     // 按压留空:无按下音,直接播松开(模拟按下即松开的完整点按);松开留空:只播按压
     if (pressEmpty) {
       if (!releaseEmpty && ru.url) {
+        yieldForTaskEnd()
         dshwvWarm([ru.url]) // v745：先预热
         var relOnly = dshwvSound(ru.url)
         relOnly._alt = ru.alt || ''
@@ -1977,6 +1987,7 @@ function playTaskEndGroupClick(groupId, volOverride) {
       return
     }
     if (!pu.url) return
+    yieldForTaskEnd()
     var press = dshwvSound(pu.url)
     press._alt = pu.alt || ''
     try { press.volume = vol } catch (err) {}
@@ -18599,6 +18610,36 @@ function bubbleRenderModules(mods) {
     amountEl.style.display = 'none'
     hintEl.style.display = 'none'
     bubbleRowsTo(textBox, mods)
+    dshwVoicePlayPicked(mods)
+  } catch (err) {}
+}
+// —— 语录配音接入点 ——
+// 分工：挂件只负责"报告此刻泡泡里显示的是哪句语录"，其余判断全在语音运行时
+// (whale-voice-runtime.js)：该不该出声、放哪一条(按文本指纹匹配)、音量、打断、缓存。
+// 这样两处不会各判一套；没有语音包/文案改过/拿不到指纹时运行时静默返回，挂件行为完全不变。
+// 注意只在真实渲染路径(bubbleRenderModules)调用：编辑器预览走 bubblePreviewInto，不会出声。
+var TASK_END_VOICE_HOLD_MS = 1200
+function dshwVoicePlayPicked(mods) {
+  try {
+    var rt = window.__dshWhaleVoice
+    if (!rt || typeof rt.play !== 'function') return
+    if (soundOn === false) return
+    if (!Array.isArray(mods)) return
+    for (var i = 0; i < mods.length; i++) {
+      var m = mods[i]
+      if (!m || m.type !== 'random' || !Array.isArray(m.lines)) continue
+      // _lastPick 由本轮渲染时的加权抽取写入(见 bubblePickLine 调用处)，即"屏幕上正在显示的那句"
+      var idx = typeof m._lastPick === 'number' ? m._lastPick : -1
+      var ln = idx >= 0 ? m.lines[idx] : null
+      if (ln && ln.t) {
+        // 音量 0 是合法值（v778 起统一约定）：不能用 `Number(...) || 0.9`，否则静音会被抬成 90%
+        var vv = Number(soundVol)
+        if (!isFinite(vv)) vv = 0.9
+        vv = Math.max(0, Math.min(1, vv))
+        rt.play({ text: ln.t, volume: vv })
+        return
+      }
+    }
   } catch (err) {}
 }
 // 编辑器真实泡泡预览:用与真实相同的宽度 B 排版(保证换行判定一致),

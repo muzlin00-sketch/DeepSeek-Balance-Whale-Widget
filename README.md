@@ -75,6 +75,45 @@ DeepSeek Harness（DSH）Web 界面右下角的常驻挂件：小鲸鱼气泡图
 - ✂️ **音频片段管理**：导入时可视化裁剪、试听；资源管理窗口（菜单 → 资源管理 → 「管理」）按 **图片 / 音频 两个可折叠入口**统一查看/试听/删除 —— 入口行右侧直接显示数量（如 `角色 1 · 泡泡图 2`、`音效组 3 · 片段 4`），点一行才展开明细；「导入片段」在音频那一区里；收起/展开时会顺带停掉正在试听的那一段
 - 🐳 **自定义角色**：上传自己的鲸鱼图片（图库管理，可回退默认）
 - 🖼️ **泡泡图库**：内置 `petpet`、`money1` 两张图，也可上传 png/gif，供图片/随机图片模块使用
+- 🗣️ **语录配音（语音包，可选）**：给「随机语句」模块配音——泡泡里显示到哪一句，就播哪一句。功能默认关闭：不随包发布语音包或音频，未安装语音包时不发声。见 [语录配音（语音包）](#语录配音语音包)
+
+### 语录配音（语音包）
+
+给随机语句配音。**功能默认关闭**：本仓库只带接入机制，**不随包发布语音包、示例音频或制作工具**；未安装语音包时不发声，行为与旧版完全一致。
+
+- 📦 **语音包放哪**：`~/.dsh/whale-voice/`（跟随 `whale-audio` / `whale-roles` 的约定，用户资源不进 node_modules）
+  ```
+  ~/.dsh/whale-voice/
+    registry.json                     有哪些包
+    config.json                       { "enabled": true, "packId": "my-pack" }
+    packs/<packId>/manifest.json      包内清单：文本指纹 → wav
+    packs/<packId>/quote.001.<hash8>.wav
+  ```
+- 🎁 **可选示例包与制作工具**：示例语音包以及语录同步、打包、覆盖率校验等制作工具，均由独立仓库 [`muzlin00-sketch/dsh-whale-voicepacks`](https://github.com/muzlin00-sketch/dsh-whale-voicepacks) 维护，**不随本插件安装**。安装/使用说明以该仓库为准，本仓库不携带示例包目录，也不再提供语音包制作脚本。
+  - 示例包发布页：Release [`example-v1`](https://github.com/muzlin00-sketch/dsh-whale-voicepacks/releases/tag/example-v1)；素材包 [`dsh-whale-voicepack-example-v1.tar.gz`](https://github.com/muzlin00-sketch/dsh-whale-voicepacks/releases/download/example-v1/dsh-whale-voicepack-example-v1.tar.gz)。
+  - **覆盖范围**：示例包覆盖上游 v0.4.3 的 49 条内置语录中的 47 条。`token 来!` 与 `你知道吗，我们的宇宙是虚拟的，因为垃圾会自发的产生但不会自发的消失，这是内存泄露` 这 2 条暂无示例音频，覆盖率校验会如实报缺，不会放宽。
+  - **许可提醒**：示例包音频由**非官方 TTS** 合成，**不属于本项目的 MIT 许可**；具体条款与声明以独立仓库及其发布物附带的说明为准，使用或再分发前请先阅读。
+- 🔒 **按文本指纹绑定，不是按序号**：清单里存的是**语录原文的 SHA-256**。挂件显示哪句就把那句的原文交给运行时，
+  指纹对得上才播；**改了文案就自动不播**（绝不会出现"显示 A、播出 B"）。因此包的顺序与你后续改语录互不影响。
+  清单里另有 `id` / `text` / `spoken` 字段：`text` 是挂件原文（指纹依据），`spoken` 是语音实际念的文本
+  （用于「↓」「QAQ」这类符号不念、或 "V50" 改写成 "V五十" 的情况）。
+- 🎚️ **音量与静音**：沿用挂件既有的音效开关与音量（`sound` / `vol`），不引入第二套音量模型。
+- ⏹️ **优先级**：只有在确认任务结束音真的会播放（不是空选择、空槽或被去重拒绝）时，才会打断正在播的语录并短暂压住新语录，避免叠音。
+- 💾 **替换语音不用清浏览器缓存**：片段响应是 `Cache-Control: private, no-cache`（不是 `immutable` 或长 `max-age`）。
+  重建语音包时同一个语录 `id` 可能换成新录音，浏览器每次复用前都会复验，刷新后即可拿到新文件；鉴权仍走原有信任栅栏。
+- 🛠️ **接口**（均只读）：
+  - `GET /dsh-whale/voice-packs.json` — 有哪些包、选中哪个、是否启用
+  - `GET /dsh-whale/voice-pack-manifest.json?pack=<id>` — 包的清单（指纹 + 片段 URL，不含本地路径）
+  - `GET /dsh-whale/voice-audio?pack=<id>&id=<utteranceId>` — 片段字节（`audio/wav`）。
+    另有 `/dsh-whale/voice-fragment.wav` 同内容别名；主路径**故意不带媒体扩展名**，因为下载器（如 IDM 的
+    高级集成）会按 `.wav`/`.mp3` 扩展名拦截 fetch 并返回 204。
+  - `GET /dsh-whale/voice-runtime.js` — 前端语音运行时脚本（与 `widget.js` 同一套注入，运行时先于挂件）
+- 🧪 **回归测试**：`tests/voice-pack/runtime-variants.test.mjs`（用内存合成清单驱动真实运行时，覆盖多变体随机播放、
+  单版本兼容、未匹配静默、纯 JS SHA-256 回退）与 `tests/voice-pack/sync-integration.test.mjs`（在临时 `DSH_HOME` 中
+  程序化合成极小 WAV、清单与注册表，覆盖真实路由与默认无包、缓存头、异步打断、symlink 越界和任务结束音让位）。
+  两条测试均零外部依赖，不读取仓库内语音素材、不联网；CI 会自动运行它们。
+- 🔁 **改了语录就要重建语音包**：语音按文本指纹绑定，语录增删改后旧音频会自动不再匹配（静默不播，不会报错）。
+  请按独立语音包仓库的说明重新同步与打包；本仓库不提供制作工具。
 
 ### 自定义 API（多厂商余额 / 额度）
 
@@ -416,7 +455,7 @@ curl http://127.0.0.1:3080/dsh-whale/audio.json
 - `/dsh-whale/update-check.json` → 200 JSON：检查更新（`{ok, current, latest, hasUpdate, source}`）；**点了才联网**，镜像优先（npmmirror → jsdelivr → unpkg → npmjs）+ `npm view` 兜底，宿主侧 10 分钟缓存
 - 浏览器 F5 后右下角出现挂件
 
-> ⚠️ **关于上面这些 `curl`**：全部 **26 个** `/dsh-whale/*` 路由都已接入 **DSH 浏览器信任栅栏**（`connection.requestRejection`）。
+> ⚠️ **关于上面这些 `curl`**：全部 **31 个** `/dsh-whale/*` 路由都已接入 **DSH 浏览器信任栅栏**（`connection.requestRejection`）。
 > 因此**不带会话凭据的裸 `curl` 会返回 401**（伪造 `Host` 头则是 403）—— 这是预期行为，不是接口坏了。
 > 想验证接口是否存活，看返回 **401/403** 即说明路由已注册且栅栏在工作；在浏览器里访问同一条路径（带会话）才是 200。
 > 另外**自 0.3.15 起，写请求（`POST`/`PUT`/`PATCH`/`DELETE`）还必须是本机来源**（Host 为 `127.0.0.1`/`localhost`/`[::1]`），否则 403 —— 详见上方「安全边界」。

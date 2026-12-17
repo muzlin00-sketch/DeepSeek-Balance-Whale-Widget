@@ -43,8 +43,10 @@ jobs:
       - name: Syntax check
         run: |
           node --check lib/index.js
+          node --check lib/voice-registry.mjs
           node --check assets/whale-widget.js
-          echo "两个文件的语法都通过"
+          node --check assets/whale-voice-runtime.js
+          echo "宿主 / 前端 / 语音模块的语法都通过"
 
       # 核心不变量自检（tools/ci-audit.mjs）。这里只跑静态四项，不跑「打包后能不能运行」那一项：
       # 日常 push/PR 关心的是「源码对不对」，没必要每次打一个 npm 包。
@@ -70,6 +72,14 @@ jobs:
       # 防的是"门禁腐烂"：脚本哪天被改得只会放行、或误判到把合法代码判死，这里会红。
       - name: Audit self-test
         run: node tools/ci-audit-selftest.mjs
+
+      # 语音接入回归（零外部依赖）：runtime-variants 用内存合成清单驱动真实运行时；sync-integration
+      # 在临时 DSH_HOME 里程序化合成极小 WAV/清单/注册表。均不读取仓库内的语音素材、不联网，覆盖
+      # 多变体随机播放、默认无包静默、路由/缓存头、异步打断、symlink 越界防护与任务结束音让位。
+      - name: Voice runtime regression
+        run: |
+          node tests/voice-pack/runtime-variants.test.mjs
+          node tests/voice-pack/sync-integration.test.mjs
 
       # 「发布副本不得含开发机绝对路径」：宿主发布前必须跑一次
       # `_strip-dev-paths.mjs --apply`（它会删掉 RUA_GIF_CANDIDATES / IMAGE_CANDIDATES 等
